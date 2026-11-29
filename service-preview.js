@@ -30,7 +30,7 @@ const serviceClips = [
 serviceClips.forEach(clip => asset(clip.image));
 plan.descent.frames.forEach(asset);
 plan.timing.transferScreens = 0.95;
-plan.timing.outerScreens = 0.55;
+plan.timing.outerScreens = 0.42;
 
 const roofVideo=document.createElement('video');roofVideo.muted=true;roofVideo.playsInline=true;roofVideo.preload='metadata';roofVideo.src='./'+plan.roof.video;roofVideo.poster='./'+plan.roof.poster;roofVideo.setAttribute('aria-hidden','true');roofVideo.style.display='none';$('loops').append(roofVideo);
 roofVideo.addEventListener('loadeddata',()=>{if(phase==='roof-hold'&&!lowMotion&&!isHidden)roofVideo.play().catch(()=>{});schedule();});roofVideo.addEventListener('timeupdate',()=>{if(roofVideo.currentTime>=plan.roof.endTime){roofVideo.pause();roofVideo.dataset.playback='hold';}});
@@ -213,8 +213,85 @@ function notice(_text){}
 let previousPanel=null, drawnPanel=null;
 function panel(node,opacity,now){drawnPanel=node;const el=node.querySelector('.scene');el.style.visibility=opacity>0?'visible':'hidden';el.style.opacity=String(opacity*arrivedOpacity(node.id,now));el.style.pointerEvents=opacity>.8?'auto':'none';el.dataset.arrived=String(opacity>0);}
 function servicePhase(bound){if(plan.mode==='temporary-motion'){const u=(y-bound.top)/height,t=plan.timing;return u<t.outerScreens?{key:'outside',p:u/t.outerScreens}:{key:'transfer',p:clamp((u-t.outerScreens)/t.transferScreens)};}const s=(y-bound.top)/height,t=plan.timing;const a=t.outerScreens,b=a+t.entryScreens,c=b+t.innerScreens,d=c+t.exitScreens;return s<a?{key:'outside',p:s/a}:s<b?{key:'entry',p:(s-a)/(b-a)}:s<c?{key:'inside',p:(s-b)/(c-b)}:s<d?{key:'exit',p:(s-c)/(d-c)}:{key:'transfer',p:(s-d)/t.transferScreens};}
-function passageAt(position){const roof=bounds[1],t=plan.timing;if(position>=roof.top+t.roofReadScreens*height&&position<roof.top+roof.height)return {start:roof.top+t.roofReadScreens*height,end:roof.top+roof.height};return null;}
-function queueSettle(){clearTimeout(settleTimer);if(linkMove||lowMotion||isHidden||pointerHeld||document.querySelector('dialog[open]'))return;settleTimer=setTimeout(()=>{const p=passageAt(scrollY);if(!p)return;const from=scrollY,q=(from-p.start)/(p.end-p.start),back=Math.max(0,p.start-1),to=scrollDirection>0?(q>.12?p.end:back):(q<.88?back:p.end),distance=to-from;if(Math.abs(distance)<1)return;let start;document.body.dataset.settling=scrollDirection>0?'forward':'backward';const step=now=>{start??=now;const v=clamp((now-start)/650),e=v*v*(3-2*v);scrollTo({top:from+distance*e,behavior:'instant'});schedule();if(v<1)settleFrame=requestAnimationFrame(step);else{settleFrame=0;delete document.body.dataset.settling;}};settleFrame=requestAnimationFrame(step);},160);}
+// A station is a reading area; only the interval between stations is a passage.
+function passageAt(position) {
+  if (!bounds.length) return null;
+  const roof = bounds[1], timing = plan.timing;
+  const roofStart = roof.top + timing.roofReadScreens * height;
+  if (position >= roofStart && position < bounds[2].top)
+    return {start:roofStart, end:bounds[2].top, back:roofStart-1, roof:true};
+  for (let i = 2; i <= 6; i++) {
+    const start = bounds[i].top + timing.outerScreens * height;
+    const end = bounds[i+1].top;
+    if (position >= start && position < end)
+      return {start, end, back:bounds[i].top, roof:false};
+  }
+  return null;
+}
+function queueSettle() {
+  clearTimeout(settleTimer);
+  if (linkMove || settleFrame || isHidden || pointerHeld || document.querySelector('dialog[open]')) return;
+  settleTimer = setTimeout(() => {
+    const from = scrollY, passage = passageAt(from);
+    if (!passage) return;
+    const forward = scrollDirection > 0;
+    let to = forward ? passage.end : passage.back;
+    if (passage.roof) {
+      if (lowMotion) return;
+      const q = (from-passage.start)/(passage.end-passage.start);
+      to = (forward ? q > .12 : q >= .88) ? passage.end : passage.back;
+    }
+    clearGesture();
+    if (lowMotion || Math.abs(to-from)<1) {
+      scrollTo({top:to,behavior:'instant'}); schedule(); return;
+    }
+    const started = performance.now();
+    document.body.dataset.settling = forward ? 'forward' : 'backward';
+    function advance(now) {
+      const p = clamp((now-started)/650);
+      scrollTo({top:from+(to-from)*smooth(0,1,p),behavior:'instant'});
+      schedule();
+      if (p<1) settleFrame=requestAnimationFrame(advance);
+      else { settleFrame=0; delete document.body.dataset.settling; }
+    }
+    settleFrame=requestAnimationFrame(advance);
+  },180);
+}
+// Let the browser move through a passage. A fling can land at the adjacent
+// reading station, but its remaining momentum cannot carry past that station.
+let gestureRange = null, lastWheelAt = -Infinity, wheelDirection = 0;
+function clearGesture() { gestureRange = null; }
+function beginGesture() {
+  if (!bounds.length || document.querySelector('dialog[open]')) {clearGesture();return;}
+  const index = bounds.findLastIndex(b => observedY >= b.top);
+  if (index > 7) {clearGesture();return;}
+  gestureRange = {
+    min: index <= 2 ? -Infinity : bounds[index-1].top,
+    max: index < 2 ? bounds[2].top : index < 7 ? bounds[index+1].top : Infinity,
+    landedAt: null
+  };
+}
+addEventListener('wheel', event => {
+  if (event.ctrlKey || Math.abs(event.deltaX)>Math.abs(event.deltaY) || !event.deltaY) return;
+  const now=performance.now(), direction=Math.sign(event.deltaY);
+  if (!gestureRange || direction!==wheelDirection || now-lastWheelAt>140 ||
+      (gestureRange.landedAt!==null && now-gestureRange.landedAt>360)) beginGesture();
+  wheelDirection=direction; lastWheelAt=now;
+}, {passive:true});
+addEventListener('touchstart', e => {
+  if (e.touches.length===1) beginGesture(); else clearGesture();
+}, {passive:true});
+function stopAtAdjacentStation() {
+  if (!gestureRange || linkMove || settleFrame) return;
+  const target=Math.max(gestureRange.min, Math.min(scrollY,gestureRange.max));
+  if (Math.abs(scrollY-target)>.5) {
+    gestureRange.landedAt ??= performance.now();
+    scrollTo({top:target,behavior:'instant'});
+  }
+}
+for (const type of ['keydown','popstate','resize','pointerdown'])
+  addEventListener(type,clearGesture,{passive:true});
+document.addEventListener('click',clearGesture,true);
 const chapterMenu=$('chapterMenu');sectionNodes.forEach((node,i)=>{const link=document.createElement('a');link.href='#'+node.id;const number=document.createElement('span');number.textContent=String(i).padStart(2,'0');const text=document.createElement('div');const title=document.createElement('b');title.textContent=chapterTitles[i];const name=document.createElement('small');name.textContent=node.dataset.chapter;text.append(title,name);link.append(number,text);chapterMenu.append(link)});
 let priorFocus=null,priorOverflow='';
 function openDialog(dialog){stopVideos();cancelSettle();cancelPassageBridge();priorFocus=document.activeElement;priorOverflow=document.body.style.overflow;document.body.style.overflow='hidden';dialog.showModal();dialog.querySelector('.close')?.focus()}
@@ -252,6 +329,7 @@ function updateScene(now){
     const enteringFromRoute = i >= 3 && phase === plan.services[i-1].id + ':transfer';
     if (clip.readyState && (enteringFromRoute || (phase !== s.id+':outside' && clip.ended))) clip.currentTime = 0;
     warmRoute(i);dwell(i);panel($(s.id),1,now);
+    $(s.id).style.setProperty('--reading-shift', (lowMotion ? 0 : -18*clamp(state.p)).toFixed(1)+'px');
    }
    else{showService(-1);stopVideos();arrivalKey='';if(i<4)travel(i,state.p);else{dwell(i,1,false);$('mediaDeck').style.opacity=1-smooth(.08,.9,state.p);$('blackTide').style.transform='translateY('+(110*(1-smooth(.08,.9,state.p)))+'%)';}}
    phase=s.id+':'+state.key;document.body.dataset.mediaState=phase;document.body.dataset.mediaKind=state.key==='outside'?'temporary-video-loop':'scroll-video-frames';canvas.dataset.service=s.id;canvas.dataset.phase=state.key;canvas.dataset.progress=state.p.toFixed(3);canvas.dataset.playback=dwellVideos[i].paused?'paused':'playing';canvas.dataset.videoTime=dwellVideos[i].currentTime.toFixed(3);light=state.key==='outside';
@@ -279,7 +357,7 @@ function resize(){cancelSettle();width=innerWidth;height=innerHeight;small=width
 function render(now){frame=0;if(isHidden)return;const dt=last?Math.min((now-last)/1000,.08):0;last=now;if(!lowMotion)time+=dt;updateScene(now);if(!small&&fine.matches&&!lowMotion){surfaceCurrent.x+=(surfaceTarget.x-surfaceCurrent.x)*.12;surfaceCurrent.y+=(surfaceTarget.y-surfaceCurrent.y)*.12;document.querySelectorAll('.surface').forEach(s=>s.style.transform='rotateX('+surfaceCurrent.x+'deg) rotateY('+surfaceCurrent.y+'deg)');}else document.querySelectorAll('.surface').forEach(s=>s.style.transform='none');if(!lowMotion)schedule();}
 function schedule(){if(!frame&&!isHidden)frame=requestAnimationFrame(render);}
 addEventListener('pointermove',e=>{pointer={x:(e.clientX/width-.5)*2,y:(e.clientY/height-.5)*2};schedule();},{passive:true});
-addEventListener('scroll',()=>{if(Math.abs(scrollY-observedY)>.5)scrollDirection=scrollY>observedY?1:-1;observedY=scrollY;schedule();if(!settleFrame)queueSettle();},{passive:true});
+addEventListener('scroll',()=>{stopAtAdjacentStation();if(Math.abs(scrollY-observedY)>.5)scrollDirection=scrollY>observedY?1:-1;observedY=scrollY;schedule();if(!settleFrame)queueSettle();},{passive:true});
 addEventListener('resize',resize,{passive:true});for(const type of ['wheel','touchstart'])addEventListener(type,cancelSettle,{passive:true});
 addEventListener('pointerdown',()=>{pointerHeld=true;dwellVideos.forEach(v=>delete v.dataset.playFailed);cancelSettle();},{passive:true});for(const type of ['pointerup','pointercancel'])addEventListener(type,()=>{pointerHeld=false;queueSettle();},{passive:true});
 addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))cancelSettle();});

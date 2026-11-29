@@ -33,16 +33,5 @@
 }
 .film-play[hidden] { display: none; }
 
-/* Let the document carry the reading cards during a swipe. */
-:is(#about, .service-journey) > .scene {
-  position: relative;
-  inset: auto;
-  height: auto;
-  min-height: 100svh;
-  overflow: visible;
-}
-
-.service-journey .scene > .surface {
-  position: sticky;
-  top: var(--service-top);
-}
+/* Keep text readable throughout each station, including partial scrolls. */
+.service-journey .scene > .surface { translate: 0 var(--reading-shift, 0px); }
