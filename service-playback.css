@@ -1,0 +1,34 @@
+/* Native inline video stays visible while the visitor reads the glass card. */
+#mediaDeck.service-stage { inset: 0; }
+#mediaDeck .service-film { display: none; }
+#mediaDeck .service-film.on {
+  display: block;
+  z-index: 1;
+  opacity: 1;
+  object-position: center;
+  pointer-events: none;
+}
+#mediaDeck .service-film[data-scene="live"] {
+  inset: var(--service-top) 0 auto;
+  height: calc(100% - var(--service-top));
+  object-fit: contain;
+  object-position: center top;
+}
+@media (max-width: 880px) {
+  #mediaDeck .service-film.on {
+    inset: var(--service-top) 0 auto;
+    height: 56.25vw;
+    object-fit: contain;
+    object-position: center top;
+  }
+}
+.film-play:not([hidden]) {
+  display: inline-block;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: .85em;
+  margin-right: 1.25em;
+}
+.film-play[hidden] { display: none; }
