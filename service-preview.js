@@ -30,7 +30,7 @@ const serviceClips = [
 serviceClips.forEach(clip => asset(clip.image));
 plan.descent.frames.forEach(asset);
 plan.timing.transferScreens = 0.95;
-plan.timing.outerScreens = 1.9;
+plan.timing.outerScreens = 0.55;
 
 const roofVideo=document.createElement('video');roofVideo.muted=true;roofVideo.playsInline=true;roofVideo.preload='metadata';roofVideo.src='./'+plan.roof.video;roofVideo.poster='./'+plan.roof.poster;roofVideo.setAttribute('aria-hidden','true');roofVideo.style.display='none';$('loops').append(roofVideo);
 roofVideo.addEventListener('loadeddata',()=>{if(phase==='roof-hold'&&!lowMotion&&!isHidden)roofVideo.play().catch(()=>{});schedule();});roofVideo.addEventListener('timeupdate',()=>{if(roofVideo.currentTime>=plan.roof.endTime){roofVideo.pause();roofVideo.dataset.playback='hold';}});
@@ -160,7 +160,6 @@ function nextService(event) {
   const section = link.closest('section');
   if (!target || !section) return;
   event.preventDefault();
-  releaseCard();
   cancelSettle();
   cancelPassageBridge();
   const start = section.offsetTop + height * plan.timing.outerScreens;
@@ -276,45 +275,11 @@ function updateScene(now){
  const b=bounds[chapter],progress=clamp((y-b.top)/b.height);$('railFill').style.height=(chapter+progress)/bounds.length*100+'%';$('header').classList.toggle('is-light',light);document.querySelector('.rail').classList.toggle('is-light',light);$('header').classList.toggle('scrolled',y>35);
  if(!small){const w=bounds.find(b=>b.id==='works'),track=$('worksTrack'),distance=Math.max(0,track.scrollWidth-width),x=clamp(y-w.top,0,distance);track.style.transform='translate3d('+(-x)+'px,0,0)';$('worksProgress').style.width=(distance?x/distance*100:0)+'%';}else $('worksTrack').style.transform='';
 }
-function resize(){releaseCard();cancelSettle();width=innerWidth;height=innerHeight;small=width<=880;const ratio=Math.min(devicePixelRatio||1,small?1.3:1.6);canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);measure();phase='';schedule();}
+function resize(){cancelSettle();width=innerWidth;height=innerHeight;small=width<=880;const ratio=Math.min(devicePixelRatio||1,small?1.3:1.6);canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);measure();phase='';schedule();}
 function render(now){frame=0;if(isHidden)return;const dt=last?Math.min((now-last)/1000,.08):0;last=now;if(!lowMotion)time+=dt;updateScene(now);if(!small&&fine.matches&&!lowMotion){surfaceCurrent.x+=(surfaceTarget.x-surfaceCurrent.x)*.12;surfaceCurrent.y+=(surfaceTarget.y-surfaceCurrent.y)*.12;document.querySelectorAll('.surface').forEach(s=>s.style.transform='rotateX('+surfaceCurrent.x+'deg) rotateY('+surfaceCurrent.y+'deg)');}else document.querySelectorAll('.surface').forEach(s=>s.style.transform='none');if(!lowMotion)schedule();}
 function schedule(){if(!frame&&!isHidden)frame=requestAnimationFrame(render);}
 addEventListener('pointermove',e=>{pointer={x:(e.clientX/width-.5)*2,y:(e.clientY/height-.5)*2};schedule();},{passive:true});
-// Land once per swipe or wheel gesture. Its remaining momentum cannot skip a reading card.
-let gesture = '', lastWheel = 0, holdAt = null;
-function releaseCard() {
-  gesture = ''; holdAt = null; observedY = scrollY;
-}
-addEventListener('wheel', event => {
-  if (event.ctrlKey || Math.abs(event.deltaX)>Math.abs(event.deltaY) || !event.deltaY) return;
-  const now=performance.now();
-  if (gesture!=='wheel' || now-lastWheel>180) { releaseCard(); gesture='wheel'; }
-  lastWheel=now;
-  if (holdAt!==null && event.cancelable) event.preventDefault();
-}, {passive:false});
-addEventListener('touchstart', () => { releaseCard(); gesture='touch'; }, {passive:true});
-addEventListener('pointerdown', e=>{if(e.pointerType!=='touch') releaseCard();},{passive:true});
-addEventListener('keydown',releaseCard);
-addEventListener('popstate',releaseCard);
-document.addEventListener('click',e=>{if(e.target.closest('a,button'))releaseCard();},true);
-function holdReadingCard() {
-  if (!gesture || linkMove || !bounds.length || document.querySelector('dialog[open]')) return;
-  const current=scrollY;
-  if (holdAt===null) {
-    const stages=bounds.slice(2,7);
-    if(current>observedY) {
-      const arrival=stages.find(b=>observedY<b.top && current>=b.top);
-      if(arrival) holdAt=arrival.top;
-    } else if(current<observedY) {
-      for (const b of stages.reverse()) {
-        const inside=b.top+(plan.timing.outerScreens-.2)*height;
-        if(observedY>inside && current<=inside) {holdAt=inside;break;}
-      }
-    }
-  }
-  if(holdAt!==null && Math.abs(current-holdAt)>.5) scrollTo({top:holdAt,behavior:'instant'});
-}
-addEventListener('scroll',()=>{holdReadingCard();if(Math.abs(scrollY-observedY)>.5)scrollDirection=scrollY>observedY?1:-1;observedY=scrollY;schedule();if(!settleFrame)queueSettle();},{passive:true});
+addEventListener('scroll',()=>{if(Math.abs(scrollY-observedY)>.5)scrollDirection=scrollY>observedY?1:-1;observedY=scrollY;schedule();if(!settleFrame)queueSettle();},{passive:true});
 addEventListener('resize',resize,{passive:true});for(const type of ['wheel','touchstart'])addEventListener(type,cancelSettle,{passive:true});
 addEventListener('pointerdown',()=>{pointerHeld=true;dwellVideos.forEach(v=>delete v.dataset.playFailed);cancelSettle();},{passive:true});for(const type of ['pointerup','pointercancel'])addEventListener(type,()=>{pointerHeld=false;queueSettle();},{passive:true});
 addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))cancelSettle();});
